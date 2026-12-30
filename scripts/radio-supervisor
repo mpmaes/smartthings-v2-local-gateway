@@ -1,0 +1,30 @@
+#!/bin/sh
+BRIDGE=/usr/local/bin/serialbridge
+LOGDIR=/hub/data/serialbridge/logs
+DEVICE="$1"
+PORT="$2"
+BAUD="$3"
+FLOW="$4"
+NAME="$5"
+RUNNING=1
+CHILD=""
+stop() {
+    RUNNING=0
+    if [ -n "$CHILD" ]; then
+        kill "$CHILD" 2>/dev/null
+        wait "$CHILD" 2>/dev/null
+    fi
+    exit 0
+}
+trap stop TERM INT
+mkdir -p "$LOGDIR"
+while [ "$RUNNING" -eq 1 ]; do
+    "$BRIDGE" "$DEVICE" "$PORT" "$BAUD" "$FLOW" >> "$LOGDIR/$NAME.log" 2>&1 &
+    CHILD=$!
+    wait "$CHILD"
+    CHILD=""
+    if [ "$RUNNING" -eq 1 ]; then
+        echo "Bridge $NAME exited. Restarting..." >> "$LOGDIR/$NAME.log"
+        sleep 5
+    fi
+done

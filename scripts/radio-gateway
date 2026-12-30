@@ -1,0 +1,56 @@
+#!/bin/sh
+BRIDGE=/usr/local/bin/serialbridge
+RUNDIR=/var/run/radio-gateway
+LOGDIR=/hub/data/serialbridge/logs
+start_bridge() {
+    NAME="$1"
+    DEVICE="$2"
+    PORT="$3"
+    FLOW="$4"
+    PIDFILE="$RUNDIR/$NAME.pid"
+    if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+        echo "$NAME already running"
+        return
+    fi
+    /usr/local/bin/radio-supervisor "$DEVICE" "$PORT" 115200 "$FLOW" "$NAME" >> "$LOGDIR/$NAME-supervisor.log" 2>&1 &
+    echo $! > "$PIDFILE"
+}
+stop_bridge() {
+    PIDFILE="$RUNDIR/$1.pid"
+    if [ ! -f "$PIDFILE" ]; then return 0; fi
+    PID="$(cat "$PIDFILE")"
+    kill "$PID" 2>/dev/null || true
+    i=0
+    while kill -0 "$PID" 2>/dev/null; do
+        i=$((i + 1))
+        if [ "$i" -ge 10 ]; then
+            echo "Warning: supervisor $PID did not stop"
+            return 1
+        fi
+        sleep 1
+    done
+    rm -f "$PIDFILE"
+}
+case "$1" in
+    start)
+        echo "Starting SmartThings Radio Gateway"
+        mkdir -p "$RUNDIR" "$LOGDIR"
+        if [ ! -d /sys/class/gpio/gpio22 ]; then echo 22 > /sys/class/gpio/export; fi
+        echo high > /sys/class/gpio/gpio22/direction
+        if [ ! -d /sys/class/gpio/gpio9 ]; then echo 9 > /sys/class/gpio/export; fi
+        echo low > /sys/class/gpio/gpio9/direction
+        sleep 2
+        start_bridge zigbee /dev/ttymxc2 6638 rtscts
+        start_bridge zwave /dev/ttymxc1 6639 none
+        echo "Radio gateway started"
+        ;;
+    stop)
+        stop_bridge zigbee
+        stop_bridge zwave
+        ;;
+    restart)
+        "$0" stop
+        "$0" start
+        ;;
+    *) echo "Usage: $0 {start|stop|restart}"; exit 1 ;;
+esac
